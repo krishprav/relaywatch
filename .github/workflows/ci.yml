@@ -1,0 +1,23 @@
+name: CI
+on:
+  push:
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  integration:
+    runs-on: ubuntu-latest
+    env:
+      COMPOSE_PROJECT_NAME: relaywatch-ci
+    steps:
+      - uses: actions/checkout@v4
+      - run: docker compose up -d --wait db
+      - run: docker compose build api
+      - run: docker compose run --rm --no-deps api ruff check relaywatch tests
+      - run: docker compose run --rm --no-deps -e RELAYWATCH_TEST_DATABASE=1 api python -m pytest -q
+      - if: failure()
+        run: docker compose logs
+      - if: always()
+        run: docker compose down -v

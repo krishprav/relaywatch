@@ -1,0 +1,54 @@
+x-service: &service
+  build: .
+  environment: &app-environment
+    DATABASE_URL: postgresql://relay:relay-demo@db:5432/relaywatch
+    RELAY_SIGNING_SECRET: local-relaywatch-demo-key
+  depends_on:
+    db:
+      condition: service_healthy
+
+services:
+  db:
+    image: postgres:18-alpine
+    environment:
+      POSTGRES_DB: relaywatch
+      POSTGRES_USER: relay
+      POSTGRES_PASSWORD: relay-demo
+    volumes:
+      - relay_data:/var/lib/postgresql
+      - ./db/001_initial.sql:/docker-entrypoint-initdb.d/001_initial.sql:ro
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -h 127.0.0.1 -U relay -d relaywatch"]
+      interval: 2s
+      timeout: 3s
+      retries: 20
+
+  api:
+    <<: *service
+    ports:
+      - "127.0.0.1:${RELAYWATCH_PORT:-8088}:8000"
+
+  receiver:
+    <<: *service
+    command: ["uvicorn", "relaywatch.receiver:app", "--host", "0.0.0.0", "--port", "8000"]
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:8000/openapi.json')"]
+      interval: 2s
+      timeout: 3s
+      retries: 20
+
+  worker:
+    <<: *service
+    command: ["python", "-m", "relaywatch.worker"]
+    restart: on-failure
+    environment:
+      <<: *app-environment
+      RECEIVER_URL: http://receiver:8000
+    depends_on:
+      db:
+        condition: service_healthy
+      receiver:
+        condition: service_healthy
+
+volumes:
+  relay_data:
