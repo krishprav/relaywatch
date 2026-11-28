@@ -10,7 +10,15 @@ RelayWatch queues webhook events and shows what happened to each delivery attemp
 docker compose up --build -d
 ```
 
-Open [the dashboard](http://localhost:8088). Choose **Temporary outage** and click **Queue demo event**. The attempt history records two HTTP 503s followed by HTTP 200, with 2- and 5-second delays before the retries. **Permanent rejection** returns HTTP 422 and stops after one attempt. [OpenAPI docs](http://localhost:8088/docs) are available on the same port.
+Open [the dashboard](http://localhost:8088), choose a receiver response, and click **Queue demo event**. The delivery panel shows when each attempt started, how long it took, and what the receiver returned. [OpenAPI docs](http://localhost:8088/docs) are available on the same port.
+
+| Receiver response | Attempt history |
+| --- | --- |
+| Immediate success | HTTP 200 on the first attempt |
+| Temporary outage | HTTP 503, then HTTP 503 after 2 seconds, then HTTP 200 after another 5 seconds |
+| Permanent rejection | HTTP 422 on the first attempt, with no retry |
+
+The status filter queries the latest events with that status. If you lose the response while queueing an event, submitting again with the same scenario in the open tab reuses the idempotency key and recovers the original event.
 
 To queue an event directly and test ingestion idempotency, run this command twice with the same body and key. The responses share an event ID. Reusing that key for a different request returns HTTP 409.
 

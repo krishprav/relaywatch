@@ -37,6 +37,7 @@ select { border: 1px solid #aebcaf; background: var(--surface); color: inherit; 
 .primary { padding: 0 15px; background: var(--green); border: 1px solid var(--green); color: #fff; }
 .primary:hover { background: #153c29; }
 .create .error { width: 100%; margin: 0; }
+.scenario-note { flex-basis: 100%; margin: 0; color: var(--muted); font-size: .875rem; line-height: 1.45; }
 .grid { display: grid; grid-template-columns: minmax(0, 2fr) minmax(0, 3fr); gap: 18px; align-items: start; }
 .panel { border: 1px solid var(--line); border-radius: 12px; background: var(--surface); min-height: 180px; overflow: clip; }
 .panel-heading { min-height: 64px; padding: 12px 18px; border-bottom: 1px solid var(--line); display: flex; align-items: center; justify-content: space-between; gap: 10px; }
@@ -63,6 +64,7 @@ dd { margin: 0; }
 table { border-collapse: collapse; width: 100%; font-size: .875rem; margin-top: 10px; }
 th, td { text-align: left; border-bottom: 1px solid var(--line); padding: 9px 6px; }
 th { color: var(--muted); }
+.attempt-time { display: block; margin-top: 3px; color: var(--muted); font-size: .8rem; }
 .metrics { margin-top: 18px; }
 .metrics-body { padding: 0 18px 18px; }
 details { border-top: 1px solid var(--line); margin-top: 20px; padding-top: 14px; }

@@ -1,4 +1,4 @@
-import { StrictMode, useEffect, useState } from "react";
+import { StrictMode, useEffect, useRef, useState } from "react";
 import type { FormEvent } from "react";
 import { createRoot } from "react-dom/client";
 import "./styles.css";
@@ -29,6 +29,11 @@ const scenarios: Record<Scenario, string> = {
   ok: "Immediate success",
   transient: "Temporary outage",
   rejected: "Permanent rejection",
+};
+const scenarioDescriptions: Record<Scenario, string> = {
+  ok: "The receiver returns HTTP 200 on the first attempt.",
+  transient: "The receiver returns HTTP 503 twice. RelayWatch retries after 2 and 5 seconds, then receives HTTP 200.",
+  rejected: "The receiver returns HTTP 422. RelayWatch records the rejection and stops delivery.",
 };
 const filters = ["all", "pending", "delivered", "failed"] as const;
 const time = new Intl.DateTimeFormat(undefined, { timeStyle: "medium" });
@@ -121,13 +126,15 @@ function App() {
   const [detailError, setDetailError] = useState("");
   const [loaded, setLoaded] = useState(false);
   const [submitting, setSubmitting] = useState(false);
+  const retryRequest = useRef<{ scenario: Scenario; key: string } | null>(null);
 
   useEffect(() => {
     const controller = new AbortController();
+    const url = filter === "all" ? "/api/events" : `/api/events?status=${filter}`;
     let timer: number;
     async function poll() {
       try {
-        const rows = await api<Event[]>("/api/events", { signal: controller.signal });
+        const rows = await api<Event[]>(url, { signal: controller.signal });
         if (controller.signal.aborted) return;
         setEvents(rows);
         setLoaded(true);
@@ -143,7 +150,7 @@ function App() {
       controller.abort();
       clearTimeout(timer);
     };
-  }, [refresh]);
+  }, [filter, refresh]);
 
   useEffect(() => {
     if (!selected) return;
@@ -175,21 +182,34 @@ function App() {
     setSelected(id);
   }
 
+  function changeFilter(status: (typeof filters)[number]) {
+    setEvents([]);
+    setLoaded(false);
+    setListError("");
+    setFilter(status);
+  }
+
   async function enqueue(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
+    if (submitting) return;
     setSubmitting(true);
     setActionError("");
+    const key = retryRequest.current?.scenario === scenario
+      ? retryRequest.current.key
+      : crypto.randomUUID();
+    retryRequest.current = { scenario, key };
     try {
       const row = await api<Event>("/api/events", {
         method: "POST",
-        headers: { "Content-Type": "application/json", "Idempotency-Key": crypto.randomUUID() },
+        headers: { "Content-Type": "application/json", "Idempotency-Key": key },
         body: JSON.stringify({
           topic: "invoice.paid",
           scenario,
           payload: { invoice: "INV-DEMO-0042", amount_minor: 2500, currency: "INR" },
         }),
       });
-      setFilter("all");
+      retryRequest.current = null;
+      changeFilter("all");
       selectEvent(row.id);
       setRefresh((previous) => previous + 1);
     } catch (error) {
@@ -198,8 +218,6 @@ function App() {
       setSubmitting(false);
     }
   }
-
-  const visible = events.filter((row) => filter === "all" || row.status === filter);
 
   return (
     <>
@@ -216,10 +234,20 @@ function App() {
         </section>
         <form className="create" onSubmit={enqueue}>
           <label htmlFor="scenario">Receiver response</label>
-          <select id="scenario" value={scenario} onChange={(event) => setScenario(event.target.value as Scenario)}>
+          <select
+            id="scenario"
+            aria-describedby="scenario-note"
+            disabled={submitting}
+            value={scenario}
+            onChange={(event) => {
+              setScenario(event.target.value as Scenario);
+              setActionError("");
+            }}
+          >
             {Object.entries(scenarios).map(([value, label]) => <option value={value} key={value}>{label}</option>)}
           </select>
           <button className="primary" disabled={submitting}>{submitting ? "Queueing…" : "Queue demo event"}</button>
+          <p className="scenario-note" id="scenario-note">{scenarioDescriptions[scenario]}</p>
           {actionError && <p role="alert" className="error">{actionError}</p>}
         </form>
 
@@ -229,15 +257,15 @@ function App() {
               <h2 id="queue-title">Latest events</h2>
               <label>
                 <span className="sr-only">Filter by status</span>
-                <select value={filter} onChange={(event) => setFilter(event.target.value as typeof filter)}>
+                <select value={filter} onChange={(event) => changeFilter(event.target.value as typeof filter)}>
                   {filters.map((value) => <option value={value} key={value}>{value === "all" ? "All statuses" : value}</option>)}
                 </select>
               </label>
             </div>
             {listError && <p role="alert" className="message error">Couldn’t load the queue. {listError}</p>}
-            {visible.length > 0 ? (
+            {events.length > 0 ? (
               <ul className="queue">
-                {visible.map((row) => (
+                {events.map((row) => (
                   <li key={row.id}>
                     <button className="queue-row" aria-pressed={row.id === selected} onClick={() => selectEvent(row.id)}>
                       <span><strong>{row.topic}</strong><small>{row.id.slice(0, 8)} · {time.format(new Date(row.created_at))}</small></span>
@@ -272,7 +300,12 @@ function App() {
                     <tbody>
                       {detail.attempts.map((attempt) => (
                         <tr key={attempt.number}>
-                          <td>#{attempt.number}</td>
+                          <td>
+                            #{attempt.number}
+                            <time className="attempt-time" dateTime={attempt.started_at}>
+                              {time.format(new Date(attempt.started_at))}
+                            </time>
+                          </td>
                           <td>{attempt.status_code ? `HTTP ${attempt.status_code}` : attempt.error}</td>
                           <td>{attempt.duration_ms} ms</td>
                         </tr>
