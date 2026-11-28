@@ -10,9 +10,14 @@ def database_url() -> str:
     return os.environ["DATABASE_URL"]
 
 
-def database_pool() -> ConnectionPool:
+def database_pool(min_size: int = 1) -> ConnectionPool:
     return ConnectionPool(
-        database_url(), min_size=1, max_size=8, open=False, kwargs={"row_factory": dict_row}
+        database_url(),
+        min_size=min_size,
+        max_size=8,
+        max_idle=30,
+        open=False,
+        kwargs={"row_factory": dict_row, "connect_timeout": 5},
     )
 
 

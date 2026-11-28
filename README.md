@@ -46,7 +46,13 @@ flowchart LR
 - **Delivery semantics.** The worker sends an HMAC-SHA256 signature over the event body. If the worker crashes after the receiver commits but before the delivery transaction commits, the event can be redelivered. The receiver records the stable event UUID under a unique constraint and acknowledges duplicate requests without creating a second receipt.
 - **Transaction trade-off.** The worker holds a row lock while attempting delivery to the configured receiver. That keeps the queue implementation small, with a two-second per-operation HTTP timeout in this demo. A service that handles slow customer endpoints could move delivery outside the transaction using a lease and fencing token.
 
-The bundled receiver uses simulated responses and the dashboard listens on localhost by default. The Compose credentials are development values. A public deployment would need application authentication, managed secrets, request limits, and observability.
+The bundled receiver uses simulated responses, and Docker Compose publishes the dashboard on localhost with development credentials.
+
+## Host the public demo
+
+Deploy the Dockerfile as one web service with a dedicated PostgreSQL database. Set `RELAYWATCH_PUBLIC_DEMO=1`, provide the database connection string through `DATABASE_URL`, and set `RELAY_SIGNING_SECRET` to a randomly generated secret of at least 32 bytes. Use `/healthz` for the host's HTTP health check. The container listens on the host's `PORT` and initializes the demo schema at startup.
+
+The hosted dashboard accepts the sample invoice and keeps each browser's events in its own session. The worker wakes when an event is queued or a retry is due and sends signed HTTP requests to the bundled receiver. Demo events are rate limited and old completed deliveries are cleared during worker maintenance.
 
 ## Tests
 

@@ -38,6 +38,7 @@ const scenarioDescriptions: Record<Scenario, string> = {
 const filters = ["all", "pending", "delivered", "failed"] as const;
 const time = new Intl.DateTimeFormat(undefined, { timeStyle: "medium" });
 const emptyMetrics = { event_count: 0, attempt_count: 0, failed_attempt_count: 0 };
+const demoPollingWindow = 30_000;
 
 async function api<T>(url: string, init?: RequestInit): Promise<T> {
   const response = await fetch(url, init);
@@ -52,13 +53,14 @@ function StatusLabel({ status }: { status: Status }) {
   return <span className={`status ${status}`}>{status}</span>;
 }
 
-function DeliveryMetrics({ refresh }: { refresh: number }) {
+function DeliveryMetrics({ refresh, publicDemo }: { refresh: number; publicDemo: boolean }) {
   const [hours, setHours] = useState(24);
   const [metrics, setMetrics] = useState<Metric[] | null>(null);
   const [error, setError] = useState("");
 
   useEffect(() => {
     const controller = new AbortController();
+    const stopAt = Date.now() + demoPollingWindow;
     let timer: number;
     async function poll() {
       try {
@@ -69,7 +71,9 @@ function DeliveryMetrics({ refresh }: { refresh: number }) {
       } catch (failure) {
         if (!controller.signal.aborted) setError((failure as Error).message);
       } finally {
-        if (!controller.signal.aborted) timer = window.setTimeout(poll, 2000);
+        if (!controller.signal.aborted && (!publicDemo || Date.now() < stopAt)) {
+          timer = window.setTimeout(poll, 2000);
+        }
       }
     }
     void poll();
@@ -77,7 +81,7 @@ function DeliveryMetrics({ refresh }: { refresh: number }) {
       controller.abort();
       clearTimeout(timer);
     };
-  }, [hours, refresh]);
+  }, [hours, refresh, publicDemo]);
 
   return (
     <section className="panel metrics" aria-labelledby="metrics-title">
@@ -126,10 +130,20 @@ function App() {
   const [detailError, setDetailError] = useState("");
   const [loaded, setLoaded] = useState(false);
   const [submitting, setSubmitting] = useState(false);
+  const [publicDemo, setPublicDemo] = useState(true);
   const retryRequest = useRef<{ scenario: Scenario; key: string } | null>(null);
 
   useEffect(() => {
     const controller = new AbortController();
+    void api<{ public_demo: boolean }>("/api/config", { signal: controller.signal })
+      .then((config) => setPublicDemo(config.public_demo))
+      .catch(() => {});
+    return () => controller.abort();
+  }, []);
+
+  useEffect(() => {
+    const controller = new AbortController();
+    const stopAt = Date.now() + demoPollingWindow;
     const url = filter === "all" ? "/api/events" : `/api/events?status=${filter}`;
     let timer: number;
     async function poll() {
@@ -142,7 +156,9 @@ function App() {
       } catch (error) {
         if (!controller.signal.aborted) setListError((error as Error).message);
       } finally {
-        if (!controller.signal.aborted) timer = window.setTimeout(poll, 1500);
+        if (!controller.signal.aborted && (!publicDemo || Date.now() < stopAt)) {
+          timer = window.setTimeout(poll, 1500);
+        }
       }
     }
     void poll();
@@ -150,11 +166,12 @@ function App() {
       controller.abort();
       clearTimeout(timer);
     };
-  }, [filter, refresh]);
+  }, [filter, refresh, publicDemo]);
 
   useEffect(() => {
     if (!selected) return;
     const controller = new AbortController();
+    const stopAt = Date.now() + demoPollingWindow;
     let timer: number;
     async function poll() {
       try {
@@ -166,14 +183,16 @@ function App() {
       } catch (error) {
         if (!controller.signal.aborted) setDetailError((error as Error).message);
       }
-      if (!controller.signal.aborted) timer = window.setTimeout(poll, 1000);
+      if (!controller.signal.aborted && (!publicDemo || Date.now() < stopAt)) {
+        timer = window.setTimeout(poll, 1000);
+      }
     }
     void poll();
     return () => {
       controller.abort();
       clearTimeout(timer);
     };
-  }, [selected]);
+  }, [selected, publicDemo]);
 
   function selectEvent(id: string) {
     if (id === selected) return;
@@ -318,7 +337,7 @@ function App() {
             )}
           </section>
         </div>
-        <DeliveryMetrics refresh={refresh} />
+        <DeliveryMetrics refresh={refresh} publicDemo={publicDemo} />
       </main>
     </>
   );
